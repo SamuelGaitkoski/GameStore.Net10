@@ -449,3 +449,85 @@ Content-Type: application/json
 ```
 
 The empty line is required: it's how REST Client (and HTTP itself) separates the headers from the body.
+
+## The games endpoints
+
+### DTOs (data transfer objects)
+
+Before returning games, the API needs a **representation** of a game to send to the client. That's a **DTO** (**data transfer object**). A DTO is a **contract** between the client and the server: a shared agreement about how the data is transferred and used. It holds every property the API agrees to return.
+
+DTOs live in a **`Dtos`** folder (Solution Explorer → right-click `GameStore.Api` → **New Folder**, then right-click `Dtos` → **New File... → Record**).
+
+`Dtos/GameDto.cs`:
+
+```csharp
+namespace GameStore.Api.Dtos;
+
+public record GameDto(
+    int Id,
+    string Name,
+    string Genre,
+    decimal Price,
+    DateOnly ReleaseDate
+);
+```
+
+**Why a `record` and not a `class`?** Records are ideal for **simple data** that's carried from one place to another without being modified: they're **immutable** by default, compare by **value**, and need much less boilerplate than a class.
+
+- `record` is short for `record class`. Both mean the same thing.
+- This is a **positional record**: the properties are declared in the parentheses (the **primary constructor**), and C# generates a read-only (`init`) property for each one. The other syntax declares the properties inside `{ }`, like a class.
+- **`DateOnly`** holds a date without a time, which is all a release date needs.
+
+### GET /games: all games
+
+To keep things simple at first, the games live in a **`List<GameDto>`** in memory, in `Program.cs`. It's replaced by a real database later.
+
+```csharp
+using GameStore.Api.Dtos;
+
+var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
+
+List<GameDto> games = [
+    new (
+        1,
+        "Street Fighter II",
+        "Fighting",
+        19.99M,
+        new DateOnly(1992, 7, 15)),
+    // ...two more games
+];
+
+// GET /games
+app.MapGet("/games", () => games);
+
+app.Run();
+```
+
+- **`using GameStore.Api.Dtos;`**: `GameDto` lives in that namespace. In VS Code, put the cursor on `GameDto` and press `Ctrl+.` (`Cmd+.` on macOS) to add the `using` automatically.
+- **`19.99M`**: without a suffix, `19.99` is a **`double`**, and C# doesn't convert `double` to `decimal` implicitly, so the compiler shows an error. The **`M`** suffix makes it a **`decimal`** literal.
+- **`[ ... ]`** is a **collection expression**, and **`new (...)`** is a **target-typed `new`**: the compiler knows the type from `List<GameDto>`.
+
+`MapGet` takes two parameters:
+
+1. The **route pattern**: `"/games"`. Requests whose path matches it are handled here.
+2. The **handler**: what to do when a matching request arrives. Here a lambda, `() => games`, one of the simplest ways to write a handler.
+
+When a handler returns an object, ASP.NET Core **serializes it to JSON** and responds with `200 OK` and `Content-Type: application/json`. The list becomes a JSON **array**, one element per game:
+
+```http
+GET http://localhost:5269/games
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+
+[
+  { "id": 1, "name": "Street Fighter II", "genre": "Fighting", "price": 19.99, "releaseDate": "1992-07-15" },
+  { "id": 2, "name": "Final Fantasy VII Rebirth", "genre": "RPG", "price": 69.99, "releaseDate": "2024-02-29" },
+  { "id": 3, "name": "Astro Bot", "genre": "Platformer", "price": 59.99, "releaseDate": "2024-09-06" }
+]
+```
+
+The C# property names (`Name`, `ReleaseDate`) become **camelCase** in the JSON (`name`, `releaseDate`), the default of ASP.NET Core's JSON serializer.
