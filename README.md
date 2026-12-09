@@ -641,3 +641,61 @@ Location: http://localhost:5269/games/4
 ```
 
 The `Location` URL can be pasted into the `GET /games/{id}` request to get the new game.
+
+### PUT /games/{id}: update a game
+
+The `PUT` payload gets its own DTO, `Dtos/UpdateGameDto.cs`. It has the same properties as `CreateGameDto`, and no `Id`, since the id comes from the URL:
+
+```csharp
+namespace GameStore.Api.Dtos;
+
+public record UpdateGameDto(
+    string Name,
+    string Genre,
+    decimal Price,
+    DateOnly ReleaseDate
+);
+```
+
+Keeping a separate DTO for each operation lets them change independently later.
+
+```csharp
+// PUT /games/1
+app.MapPut("/games/{id}", (int id, UpdateGameDto updatedGame) =>
+{
+    var index = games.FindIndex(game => game.Id == id);
+
+    games[index] = new GameDto(
+        id,
+        updatedGame.Name,
+        updatedGame.Genre,
+        updatedGame.Price,
+        updatedGame.ReleaseDate
+    );
+
+    return Results.NoContent();
+});
+```
+
+- The handler receives **two parameters**: `id` from the **route** (it matches `{id}`) and `updatedGame` from the **request body** (it's a complex type). ASP.NET Core figures out where each comes from.
+- **`FindIndex`** returns the position of the game in the list.
+- **`games[index] = new GameDto(...)`** replaces the whole game with a new one. `GameDto` is an immutable record, so it's replaced, not modified.
+- **`Results.NoContent()`** returns **`204 No Content`**, the convention for a successful `PUT`.
+
+```http
+PUT http://localhost:5269/games/1
+Content-Type: application/json
+
+{
+  "name": "Street Fighter II Turbo",
+  "genre": "Fighting",
+  "price": 9.99,
+  "releaseDate": "1992-07-15"
+}
+```
+
+The response is `204 No Content`, and `GET /games/1` now returns the new name and price.
+
+For now, an id that doesn't exist makes `FindIndex` return **`-1`**, and `games[-1]` throws an `ArgumentOutOfRangeException`, which ASP.NET Core turns into **`500 Internal Server Error`**. That's fixed in [Handling games that don't exist](#handling-games-that-dont-exist).
+
+**A note on thread safety.** Several `PUT` requests can arrive at the same time, each on its own thread, and all of them change the same `games` list. `List<T>` isn't **thread-safe**, so concurrent changes can corrupt the data. A production app would need a thread-safe collection (like the ones in `System.Collections.Concurrent`) or locking. Here the list is only a temporary step: it's replaced by a database later.
