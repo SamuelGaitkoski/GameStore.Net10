@@ -531,3 +531,29 @@ Content-Type: application/json; charset=utf-8
 ```
 
 The C# property names (`Name`, `ReleaseDate`) become **camelCase** in the JSON (`name`, `releaseDate`), the default of ASP.NET Core's JSON serializer.
+
+### GET /games/{id}: one game
+
+The RESTful way to get one resource is to add its **unique identifier** to the URI: `GET /games/1` returns game 1.
+
+```csharp
+// GET /games/1
+app.MapGet("/games/{id}", (int id) => games.Find(game => game.Id == id));
+```
+
+- **`{id}`** in the route pattern is a **route parameter**: a placeholder for the value in that part of the URL.
+- The handler's **`int id`** parameter has the **same name**, so ASP.NET Core binds it from the route: `/games/1` gives `id = 1`. It also converts the text `"1"` to an `int`.
+- **`games.Find(...)`** returns the first game whose `Id` matches, or **`null`** if there isn't one.
+
+```http
+GET http://localhost:5269/games/1
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+
+{ "id": 1, "name": "Street Fighter II", "genre": "Fighting", "price": 19.99, "releaseDate": "1992-07-15" }
+```
+
+For now, an id that doesn't exist (`/games/5`) returns `200 OK` with a `null` body. That's fixed later in [Handling games that don't exist](#handling-games-that-dont-exist).
