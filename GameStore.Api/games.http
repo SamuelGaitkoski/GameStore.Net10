@@ -1,1 +1,4 @@
 GET http://localhost:5269/games
+
+###
+GET http://localhost:5269/games/1
