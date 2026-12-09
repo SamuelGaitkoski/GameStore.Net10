@@ -722,3 +722,37 @@ The endpoint doesn't check whether the game exists. The convention for `DELETE` 
 ```http
 DELETE http://localhost:5269/games/1
 ```
+
+### Handling games that don't exist
+
+Getting a game that doesn't exist, like `GET /games/5`, returned **`200 OK`** with a **`null`** body. That's wrong twice: the request didn't succeed, and `null` isn't a game. REST guidelines say that when the resource isn't there, the API should return **`404 Not Found`**.
+
+```csharp
+// GET /games/1
+app.MapGet("/games/{id}", (int id) =>
+{
+    var game = games.Find(game => game.Id == id);
+
+    return game is null ? Results.NotFound() : Results.Ok(game);
+})
+.WithName(GetGameEndpointName);
+```
+
+- The handler now has a **block body** (`{ }`) so it can hold more than one statement.
+- **`var game`** is a **`GameDto?`** (nullable): `Find` returns `null` when nothing matches.
+- **`Results.NotFound()`** returns `404 Not Found`. **`Results.Ok(game)`** returns `200 OK` with the game as JSON.
+
+`PUT` has the same problem, since it also has to find the game first. `FindIndex` returns **`-1`** when nothing matches:
+
+```csharp
+var index = games.FindIndex(game => game.Id == id);
+
+if (index == -1)
+{
+    return Results.NotFound();
+}
+```
+
+Now `GET /games/5` and `PUT /games/5` both return `404 Not Found`, instead of `200 OK` with `null` and a `500` error.
+
+**`404` or create it?** Returning `404 Not Found` from a `PUT` for a missing resource is debated. HTTP also allows a `PUT` to **create** the resource at that URI when it doesn't exist (an "upsert"), answering `201 Created`. There's no single right answer. The course returns `404 Not Found`, because the server, not the client, is the one that generates ids.
