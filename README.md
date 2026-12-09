@@ -756,3 +756,57 @@ if (index == -1)
 Now `GET /games/5` and `PUT /games/5` both return `404 Not Found`, instead of `200 OK` with `null` and a `500` error.
 
 **`404` or create it?** Returning `404 Not Found` from a `PUT` for a missing resource is debated. HTTP also allows a `PUT` to **create** the resource at that URI when it doesn't exist (an "upsert"), answering `201 Created`. There's no single right answer. The course returns `404 Not Found`, because the server, not the client, is the one that generates ids.
+
+## Organizing the endpoints
+
+### Moving the endpoints out of Program.cs
+
+With every endpoint in `Program.cs`, the file keeps growing, and it gets harder to find things and make quick changes. The endpoints move to their own class, **`Endpoints/GamesEndpoints.cs`**, which also gives one method to map them all at once.
+
+That method is an **extension method**: a static method that looks like a new method on an existing type, without changing the type. Rules:
+
+- It lives in a **`static` class**.
+- It's a **`public static`** method.
+- Its first parameter starts with **`this`**, followed by the type being extended. Here that's **`WebApplication`**, the type of `app` in `Program.cs`.
+
+```csharp
+using GameStore.Api.Dtos;
+
+namespace GameStore.Api.Endpoints;
+
+public static class GamesEndpoints
+{
+    const string GetGameEndpointName = "GetGame";
+
+    private static readonly List<GameDto> games = [
+        // ...the three games
+    ];
+
+    public static void MapGamesEndpoints(this WebApplication app)
+    {
+        // GET /games
+        app.MapGet("/games", () => games);
+
+        // ...the other four endpoints, unchanged
+    }
+}
+```
+
+- The **games list** and the **`GetGameEndpointName` constant** move into the class too.
+- The list is now a **field**, so it's **`private static`** (a static class can only have static members) and **`readonly`**: it's never assigned again after the class is set up. `readonly` stops the **field** from pointing to another list. The list's **contents** can still change, so `Add`, `RemoveAll` and `games[index] = ...` keep working.
+- The endpoint code is the same; it's just inside the method now.
+
+`Program.cs` becomes:
+
+```csharp
+using GameStore.Api.Endpoints;
+
+var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
+
+app.MapGamesEndpoints();
+
+app.Run();
+```
+
+`app.MapGamesEndpoints()` reads like a method of `WebApplication`, but the compiler turns it into `GamesEndpoints.MapGamesEndpoints(app)`.
