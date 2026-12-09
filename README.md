@@ -1,0 +1,283 @@
+# ASP.NET Core with .NET 10
+
+A learning project built while following **Julio Casal**'s **ASP.NET Core Full Course For Beginners (.NET 10)** on YouTube.
+
+📺 Video: [ASP.NET Core Full Course For Beginners (.NET 10) — Julio Casal](https://www.youtube.com/watch?v=YbRe4iIVYJk&list=PLeD0-5Hw0ZJ8U7NmCqObexO-mnuts2vi1&index=2)
+
+## About
+
+The project is **GameStore.Api**, the backend for a video game store. The frontend team already built the game catalog UI. The backend's job is to keep the game data in a database and expose it through a **REST API** with endpoints to **create, read, update and delete** games.
+
+Built step by step through the course:
+
+- Creating, running and debugging an ASP.NET Core app from scratch
+- REST API concepts and the CRUD endpoints
+- **DTOs** (data transfer objects) as the contract between the API and the frontend
+- Organizing endpoints with **extension methods** and **route groups**
+- **Input validation** with data annotations
+- Database support with **Entity Framework Core** and **SQLite**
+- The ASP.NET Core **configuration** system
+- **Dependency injection** and service lifetimes
+- Mapping entities to DTOs
+- **Asynchronous programming** with `async` and `await`
+- Connecting the API to a React frontend
+
+The same course was also recorded for .NET 8. That version lives in [GameStore](https://github.com/SamuelGaitkoski/GameStore). Only this repo's top folder is named `GameStore.Net10`. Everything inside uses the names from the video.
+
+## Tech stack
+
+| | Version |
+| --- | --- |
+| .NET SDK | 10.0.x (`net10.0`) |
+| Microsoft.EntityFrameworkCore.Sqlite | 10.0.1 |
+| Microsoft.EntityFrameworkCore.Design | 10.0.1 |
+| dotnet-ef tool | 10.0.1 |
+| Editor | Visual Studio Code |
+
+## Project structure
+
+```
+GameStore.Net10/
+├── GameStore.slnx                  # solution file (new XML format)
+└── GameStore.Api/
+    ├── GameStore.Api.csproj        # project file
+    ├── Program.cs                  # app startup
+    ├── appsettings.json            # configuration
+    ├── appsettings.Development.json
+    └── Properties/
+        └── launchSettings.json     # local run profiles
+```
+
+## Setting up the development environment
+
+You need two things installed:
+
+- **The .NET SDK**: builds and runs .NET apps
+- **Visual Studio Code**: the editor used across the course
+
+### Checking the .NET SDK
+
+Open the VS Code terminal with **Terminal → New Terminal**, or with the shortcut:
+
+| | Windows / Linux | macOS |
+| --- | --- | --- |
+| Open/close the terminal | `` Ctrl+` `` or `Ctrl+J` | `` Ctrl+` `` or `Cmd+J` |
+
+Then use the **.NET CLI** (command line interface), the `dotnet` command:
+
+```bash
+dotnet --version   # the installed SDK version, e.g. 10.0.404
+dotnet --info      # SDK, runtimes, OS and other install details
+```
+
+If both commands print their information without errors, .NET is installed correctly.
+
+### The C# Dev Kit extension
+
+In the **Extensions** view, install **C# Dev Kit** (by Microsoft). It's the main extension for building C# and .NET apps in VS Code. It installs three extensions:
+
+| Extension | What it does |
+| --- | --- |
+| **C#** | Base language support: syntax highlighting, IntelliSense, navigation |
+| **C# Dev Kit** | Extra tooling: the **Solution Explorer**, managing projects and NuGet packages, running unit tests |
+| **.NET Install Tool** | Used by the other two extensions to download a .NET SDK or runtime when they need one |
+
+## Creating the project
+
+There are two ways to create a .NET project.
+
+### With the .NET CLI
+
+```bash
+dotnet new list                # every project template the SDK knows
+dotnet new web -n GameStore.Api   # an empty ASP.NET Core app named GameStore.Api
+```
+
+`web` is the short name of the **ASP.NET Core Empty** template.
+
+### With the C# Dev Kit (used in the course)
+
+1. Open the **Command Palette**: **View → Command Palette**, or `Ctrl+Shift+P` (`Cmd+Shift+P` on macOS).
+2. Type `.NET` and pick **.NET: New Project...**.
+3. Pick the **ASP.NET Core Empty** template.
+4. Pick the folder that becomes the workspace (here `GameStore.Net10`).
+5. Name the project **`GameStore.Api`**.
+6. Pick the solution file format: **`.slnx`**.
+7. Click **Create Project**.
+
+**Why ASP.NET Core Empty and not ASP.NET Core Web API?** The Web API template comes with extra files and configuration that can be confusing at first. The Empty template is a clean slate with only what's needed to start, so every file added later has a clear purpose.
+
+**`.sln` vs `.slnx`:** both are **solution files**. A solution tells VS Code which projects you're working with and how they relate. `.sln` is the old format, hard to read and edit by hand. `.slnx` is the newer XML format, short and readable:
+
+```xml
+<Solution>
+  <Project Path="GameStore.Api/GameStore.Api.csproj" />
+</Solution>
+```
+
+Prefer `.slnx` whenever possible.
+
+The CLI equivalent of what the C# Dev Kit does is:
+
+```bash
+dotnet new sln -n GameStore --format slnx
+dotnet new web -n GameStore.Api -o GameStore.Api
+dotnet sln GameStore.slnx add GameStore.Api/GameStore.Api.csproj
+```
+
+### File Explorer vs Solution Explorer
+
+VS Code has two views of the project:
+
+- **File Explorer** (`Ctrl+Shift+E` / `Cmd+Shift+E`): the **physical** view. It shows every file on disk, including the solution file and the `bin` and `obj` folders.
+- **Solution Explorer** (added by the C# Dev Kit, at the bottom of the Explorer): a **virtual** view that shows what matters for C# development. Right-click a project or folder to create C# files (classes, records, interfaces...), add NuGet packages, reference other projects, and build or run.
+
+The course uses both, but mostly the File Explorer, because it shows everything that's in the project.
+
+## The project files
+
+### Program.cs
+
+The only C# file so far. It holds the code that **bootstraps** (starts) the app:
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
+
+app.MapGet("/", () => "Hello World!");
+
+app.Run();
+```
+
+`app` is a **`WebApplication`**, the **host** of the app. The host provides an **HTTP server** so the app can listen for HTTP requests.
+
+The `WebApplication` isn't created directly. It's made with the **builder pattern**:
+
+1. `WebApplication.CreateBuilder(args)` creates a **builder**. Use it (`builder.Services`, `builder.Configuration`...) to register **services** and configuration for the app.
+2. `builder.Build()` produces the `WebApplication`, with sensible defaults:
+   - the **Kestrel** web server
+   - configuration read from `appsettings.json`, environment variables and command-line arguments
+   - logging
+3. Then configure the **HTTP request pipeline**: what happens when requests arrive. `app.MapGet("/", ...)` says: when a **GET** request arrives at the **root** (`/`), reply with `Hello World!` in plain text.
+4. `app.Run()` starts the app on Kestrel and blocks until it's stopped.
+
+So `Program.cs` has two sections: **configure services** (before `Build()`) and **configure the request pipeline** (after it).
+
+### GameStore.Api.csproj
+
+The **project file**, which every .NET project has:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+</Project>
+```
+
+- **`Sdk="Microsoft.NET.Sdk.Web"`**: the type of project, a **web** app. It brings in the libraries made for ASP.NET Core apps.
+- **`TargetFramework`**: the set of .NET APIs the app can use. A higher version has more and newer APIs. `net10.0` means .NET 10.
+- **`Nullable`**: turns on **nullable reference types**, so the compiler warns when something that might be `null` is used as if it can't be.
+- **`ImplicitUsings`**: adds common `using` directives (`System`, `System.Linq`, `Microsoft.AspNetCore.Builder`...) automatically, so files don't have to repeat them.
+
+### appsettings.json and appsettings.Development.json
+
+Where you put **configuration**, so it isn't hard-coded in C#:
+
+- `appsettings.json` is used in **every environment**.
+- `appsettings.Development.json` is used only in the **Development** environment, on top of `appsettings.json`. Its values win when both set the same key.
+
+### Properties/launchSettings.json
+
+Defines **profiles**: settings for running the app during **local development**. Nothing here is used in production.
+
+```json
+"http": {
+  "commandName": "Project",
+  "dotnetRunMessages": true,
+  "launchBrowser": true,
+  "applicationUrl": "http://localhost:5269",
+  "environmentVariables": {
+    "ASPNETCORE_ENVIRONMENT": "Development"
+  }
+}
+```
+
+- **`applicationUrl`**: where the app listens. The port is picked at random when the project is created, so yours will be different. In this repo it's **`5269`**.
+- **`environmentVariables`**: environment variables set when running with this profile. **`ASPNETCORE_ENVIRONMENT=Development`** tells ASP.NET Core it's running in the Development environment, not Production. That's why `appsettings.Development.json` gets loaded.
+- The **`https`** profile adds an HTTPS URL (`https://localhost:7293`) next to the HTTP one, to run locally over HTTPS.
+
+### bin and obj
+
+- **`obj/`**: intermediate files .NET produces while building.
+- **`bin/`**: the build output, including the final **`GameStore.Api.dll`**.
+
+Both are generated on every build and are in `.gitignore`.
+
+### GameStore.slnx
+
+The solution file. It lists the projects in the workspace and how they relate. It's what powers the **Solution Explorer**.
+
+## Building the app
+
+Any of these works:
+
+- **Solution Explorer:** right-click `GameStore.Api` → **Build**.
+- **.NET CLI:** inside `GameStore.Api/`, run `dotnet build`. Works inside or outside VS Code.
+- **VS Code build task:** `Ctrl+Shift+B` (`Cmd+Shift+B` on macOS) → **dotnet: build**.
+
+The output, `GameStore.Api.dll`, lands in `bin/Debug/net10.0/`.
+
+## Running the app
+
+### With the debugger (F5)
+
+Press **F5**. The first time, VS Code asks:
+
+1. **Which debugger:** pick **C#**.
+2. **Which launch configuration:** pick **C#: GameStore.Api [http]**. These options come from the profiles in `launchSettings.json`. The course uses **http** to keep things simple and avoid HTTPS certificate issues. It's also the default profile.
+
+VS Code builds the project, starts it, and opens a browser at the root URL, which shows **Hello World!** because of the `MapGet("/", ...)` in `Program.cs`.
+
+Running this way attaches the **debugger**:
+
+- Click left of a line number to add a **breakpoint**. Execution stops there.
+- Hover over variables to see their values, or look at the **Variables**, **Watch** and **Call Stack** panels.
+- Click **Continue** (▶) to resume and **Stop** (■) to end the session.
+
+A breakpoint on `app.Run();` stops during **startup**. A breakpoint inside the `MapGet` lambda stops each time a **GET /** request arrives.
+
+You can also start debugging from the Solution Explorer: right-click `GameStore.Api` → **Debug → Start New Instance**.
+
+### Without the debugger
+
+Faster for the normal dev loop, because no debugger has to attach:
+
+- **`Ctrl+F5`**
+- **Solution Explorer:** right-click `GameStore.Api` → **Debug → Start Without Debugging**
+- **.NET CLI**, inside `GameStore.Api/`:
+
+  ```bash
+  dotnet run
+  ```
+
+  `dotnet run` builds the app, then starts it with the **first profile** in `launchSettings.json` (`http`). The console shows where the app listens, the environment and the content root:
+
+  ```
+  info: Microsoft.Hosting.Lifetime[14]
+        Now listening on: http://localhost:5269
+  info: Microsoft.Hosting.Lifetime[0]
+        Hosting environment: Development
+  ```
+
+  Stop it with `Ctrl+C`. The course mostly uses `dotnet run`, because the console output always shows what's going on.
+
+### Not opening a browser on every run
+
+Each F5 or Ctrl+F5 opens a new browser tab. A REST API doesn't need a browser: it can be tested right in VS Code (see [Testing the API with REST Client](#testing-the-api-with-rest-client)). To stop it, set **`launchBrowser`** to **`false`** in the `http` profile of `launchSettings.json`.
+
+`dotnet run` doesn't open a browser either way.
