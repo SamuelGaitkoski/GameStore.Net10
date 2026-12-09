@@ -1052,3 +1052,55 @@ There's no visual sign it worked, but the package shows up under **Dependencies 
   <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.1" />
 </ItemGroup>
 ```
+
+> **Build warning NU1903.** With `Microsoft.EntityFrameworkCore.Sqlite` **10.0.1**, the build warns that a package it depends on, **`SQLitePCLRaw.lib.e_sqlite3` 2.1.11**, has a known high-severity vulnerability ([GHSA-2m69-gcr7-jv3q](https://github.com/advisories/GHSA-2m69-gcr7-jv3q)). The project keeps the version used in the course. Outside of a course, use the latest 10.0.x patch of the EF Core packages, which pulls in a fixed SQLite library.
+
+### The DbContext
+
+The **`DbContext`** represents a **session** between the API and the database. It's used both to **query** and to **save** instances of the entities. You can think of it as a combination of the **Unit of Work** and **Repository** patterns.
+
+`Data/GameStoreContext.cs`:
+
+```csharp
+using GameStore.Api.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace GameStore.Api.Data;
+
+public class GameStoreContext(DbContextOptions<GameStoreContext> options)
+    : DbContext(options)
+{
+    public DbSet<Game> Games => Set<Game>();
+
+    public DbSet<Genre> Genres => Set<Genre>();
+}
+```
+
+- **`: DbContext`**: inheriting from EF Core's `DbContext` makes `GameStoreContext` a DbContext.
+- **`DbContextOptions<GameStoreContext> options`**: how the context knows **how to connect** to the database. The options carry things like the **database provider** and the **connection string**. The class uses a **primary constructor** (parameters right after the class name) and passes `options` to the base `DbContext` constructor.
+- **`DbSet<Game> Games`**: the mapping between the `Game` entity and the **`Games` table**. A `DbSet` is used to query and save games; **LINQ queries** on it are translated into **SQL** against the database. `=> Set<Game>()` makes it a read-only property that returns EF Core's set for `Game`, so there's no setter to call.
+- **`DbSet<Genre> Genres`**: the same for genres.
+
+### Registering the DbContext
+
+The DbContext is registered in `Program.cs` so the app can use it. This uses **dependency injection**, explained in [Dependency injection](#dependency-injection).
+
+```csharp
+using GameStore.Api.Data;
+using GameStore.Api.Endpoints;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddValidation();
+
+var connString = "Data Source=GameStore.db";
+builder.Services.AddSqlite<GameStoreContext>(connString);
+
+var app = builder.Build();
+```
+
+- **The connection string**: for SQLite, **`Data Source=`** followed by the **database file**. The name can be anything that describes the database; here it's `GameStore.db`. The path is relative to the folder the app runs from, `GameStore.Api/`.
+- **`AddSqlite<GameStoreContext>(connString)`** registers `GameStoreContext` with the service container, configured to use the SQLite provider with that connection string.
+- Services must be registered **before `builder.Build()`**.
+
+The hard-coded connection string is moved to configuration later, in [Configuration](#configuration).
