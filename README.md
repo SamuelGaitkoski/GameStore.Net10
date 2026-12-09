@@ -699,3 +699,26 @@ The response is `204 No Content`, and `GET /games/1` now returns the new name an
 For now, an id that doesn't exist makes `FindIndex` return **`-1`**, and `games[-1]` throws an `ArgumentOutOfRangeException`, which ASP.NET Core turns into **`500 Internal Server Error`**. That's fixed in [Handling games that don't exist](#handling-games-that-dont-exist).
 
 **A note on thread safety.** Several `PUT` requests can arrive at the same time, each on its own thread, and all of them change the same `games` list. `List<T>` isn't **thread-safe**, so concurrent changes can corrupt the data. A production app would need a thread-safe collection (like the ones in `System.Collections.Concurrent`) or locking. Here the list is only a temporary step: it's replaced by a database later.
+
+### DELETE /games/{id}: delete a game
+
+`DELETE` needs no DTO: it only receives the id, and returns no body.
+
+```csharp
+// DELETE /games/1
+app.MapDelete("/games/{id}", (int id) =>
+{
+    games.RemoveAll(game => game.Id == id);
+
+    return Results.NoContent();
+});
+```
+
+- **`RemoveAll`** removes every game whose `Id` matches, here at most one.
+- **`Results.NoContent()`**: **`204 No Content`**, the convention for a successful `DELETE`.
+
+The endpoint doesn't check whether the game exists. The convention for `DELETE` is that **after the request, the resource doesn't exist**, whether or not it existed before. Deleting game 1 twice returns `204 No Content` both times: the client doesn't need to know whether it was there. This makes `DELETE` **idempotent**: repeating it has the same effect as doing it once.
+
+```http
+DELETE http://localhost:5269/games/1
+```
