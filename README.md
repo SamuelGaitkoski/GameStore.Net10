@@ -939,3 +939,94 @@ Content-Type: application/json; charset=utf-8
 ```
 
 A `PUT` with `"genre": ""` returns `"Genre": ["The Genre field is required."]`.
+
+## Database support with Entity Framework Core
+
+### Why an ORM
+
+So far the games only live in memory and are lost when the app stops. They should be **persisted** in a database: creating a game inserts it there, and getting games queries it from there.
+
+The problem: the database doesn't speak the API's language. The API is written in **C#**, and a relational database only understands **SQL**. Without help, to get games the C# code has to build a SQL query, send it to the database server, read back the rows, and translate them into the API response. That means:
+
+- learning **SQL**, and learning it well enough to get good performance
+- writing lots of **data access code** whose only job is translating between C# and SQL, and handling its errors
+- it's **error-prone**: easy to make mistakes mapping one side to the other
+- keeping the **C# models in sync with the database tables** by hand
+
+**Object-relational mapping** (**ORM**) solves this. An app built the object-oriented way has objects, like songs, artists and playlists in Spotify, and the database has matching tables. Instead of writing code to map objects to tables every time, you set up a **map** between them once. The program keeps working with **objects**, and a component called an **object-relational mapper** turns objects into table rows and back.
+
+```
+ C# objects (Game, Genre)  ◀──── ORM ────▶  Tables (Games, Genres)
+```
+
+### Entity Framework Core
+
+.NET has a great ORM: **Entity Framework Core** (**EF Core**), a **lightweight, extensible, open-source and cross-platform** object-relational mapper for .NET. It sits between the REST API and the database server:
+
+```
+ REST API  ──▶  EF Core  ──SQL──▶  Database server
+           ◀──  objects ◀──rows──
+```
+
+Besides mapping .NET objects to tables, it **translates C# data access code into SQL**, and the resulting **data back into objects**. Benefits:
+
+- **No new language:** all data access is done in C#.
+- **Minimal data access code:** EF Core does most of it.
+- **LINQ** (**Language Integrated Query**) for most queries.
+- **Tooling (migrations)** keeps the C# models and the database tables in sync.
+- **Change tracking:** it tracks changes to the C# objects at run time, so it knows what to send to the database when saving.
+- **Multiple database providers:** the same C# models work with SQL Server, PostgreSQL, SQLite and others.
+
+### The data model
+
+The **data model** is the set of classes whose objects are stored in the database tables. They live in a **`Models`** folder. These classes are also called **entities**.
+
+`Models/Genre.cs`:
+
+```csharp
+namespace GameStore.Api.Models;
+
+public class Genre
+{
+    public int Id { get; set; }
+
+    public required string Name { get; set; }
+}
+```
+
+`Models/Game.cs`:
+
+```csharp
+namespace GameStore.Api.Models;
+
+public class Game
+{
+    public int Id { get; set; }
+
+    public required string Name { get; set; }
+
+    public Genre? Genre { get; set; }
+
+    public int GenreId { get; set; }
+
+    public decimal Price { get; set; }
+
+    public DateOnly ReleaseDate { get; set; }
+}
+```
+
+**`required string Name`**: with nullable reference types on, a plain `public string Name { get; set; }` gets a compiler **warning**: nothing guarantees `Name` has a value after the object is created. Three ways to deal with it:
+
+- Initialize it: `= string.Empty;`. But an empty name isn't a real value.
+- Make it nullable: `string?`. But a game without a name makes no sense.
+- Mark it **`required`**: whoever creates a `Game` **must** set `Name` in the object initializer, or the code doesn't compile. That's what the course uses.
+
+**The genre is now its own entity.** In the DTOs it was a plain string. In the database, genres get their own **table**, so `Genre` is a class and `Game` points to it:
+
+- **`Genre? Genre`**: a **navigation property**, from a game to its genre. It's **nullable** on purpose: often only the genre's **id** is needed, not the whole `Genre` object, and then this stays `null` (for example when the genre isn't loaded from the database in a query).
+- **`int GenreId`**: the **foreign key**. The navigation property alone is enough for EF Core to create a foreign key from `Games` to `Genres`, but declaring it explicitly is a good practice:
+  - it makes the relationship clear
+  - code can use the genre id **without loading the whole genre**, which is more efficient
+  - since `int` isn't nullable, every game **must** have a genre: the relationship is **required**, as it should be.
+
+By convention, EF Core makes the **`Id`** property the **primary key**, and `GenreId` (navigation property name + `Id`) the foreign key for `Genre`.
