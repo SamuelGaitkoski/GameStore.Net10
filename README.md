@@ -1030,3 +1030,25 @@ public class Game
   - since `int` isn't nullable, every game **must** have a genre: the relationship is **required**, as it should be.
 
 By convention, EF Core makes the **`Id`** property the **primary key**, and `GenreId` (navigation property name + `Id`) the foreign key for `Genre`.
+
+### Installing EF Core for SQLite
+
+EF Core isn't included in ASP.NET Core by default. It comes as **NuGet packages**: libraries distributed as packages. The place to find them is **[nuget.org](https://www.nuget.org)**, the biggest NuGet repository.
+
+EF Core supports many databases through **database providers**. The course uses **SQLite**: it's very lightweight, and the whole database is a single file, which makes it easy to work with while learning EF Core. The SQLite provider is the **`Microsoft.EntityFrameworkCore.Sqlite`** package. Its nuget.org page lists every version and the CLI command to install it.
+
+To install it with the **C# Dev Kit**: Solution Explorer → right-click `GameStore.Api` → **Add NuGet Package...** → search `Microsoft.EntityFrameworkCore.Sqlite` → pick it → pick the version. The app targets .NET 10, so it uses the latest stable 10.x version, **10.0.1**.
+
+The CLI equivalent, inside `GameStore.Api/`:
+
+```bash
+dotnet add package Microsoft.EntityFrameworkCore.Sqlite --version 10.0.1
+```
+
+There's no visual sign it worked, but the package shows up under **Dependencies → Packages** in the Solution Explorer, and as a **`PackageReference`** in `GameStore.Api.csproj`:
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.1" />
+</ItemGroup>
+```
