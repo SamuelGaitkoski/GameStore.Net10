@@ -841,3 +841,101 @@ public static void MapGamesEndpoints(this WebApplication app)
 - **`app.MapGroup("/games")`** returns a **`RouteGroupBuilder`**. Endpoints mapped on it get `/games` in front of their pattern.
 - `group.MapGet("/", ...)` is still **`GET /games`**, and `group.MapGet("/{id}", ...)` is still **`GET /games/{id}`**. The URLs clients use don't change.
 - Things that apply to every endpoint can also be set once on the group.
+
+## Validating the input
+
+### The problem
+
+Send a `POST` with **no `name`**:
+
+```http
+POST http://localhost:5269/games
+Content-Type: application/json
+
+{
+  "genre": "Platformer",
+  "price": 59.99,
+  "releaseDate": "2023-10-20"
+}
+```
+
+The API answers `201 Created` and stores a game with `"name": null`. That's **inconsistent data**, and it can cause lots of trouble later. Note that the `string Name` property isn't nullable, but that's only a **compile-time** check: when JSON is deserialized, a missing property just stays `null`.
+
+### Data annotations
+
+The handler could check every property by hand:
+
+```csharp
+if (string.IsNullOrEmpty(newGame.Name))
+{
+    return Results.BadRequest("Name is required");
+}
+// ...and the same for Genre, Price...
+```
+
+That works, but it gets very verbose, in every endpoint. Instead, the **DTO itself declares its validation rules** with **data annotations**, attributes from the **`System.ComponentModel.DataAnnotations`** namespace:
+
+`Dtos/CreateGameDto.cs`:
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+
+namespace GameStore.Api.Dtos;
+
+public record CreateGameDto(
+    [Required][StringLength(50)] string Name,
+    [Required][StringLength(20)] string Genre,
+    [Range(1, 100)] decimal Price,
+    DateOnly ReleaseDate
+);
+```
+
+| Attribute | Rule |
+| --- | --- |
+| `[Required]` | The value must be present. For strings, it also rejects empty strings. |
+| `[StringLength(50)]` | At most 50 characters. |
+| `[Range(1, 100)]` | The value must be between 1 and 100, inclusive. Here it means the price must be positive and at most $100. |
+
+`Dtos/UpdateGameDto.cs` gets the **same rules**, so `PUT` is validated too.
+
+### Turning validation on
+
+The attributes alone don't do anything: the **validation services** have to be registered, in `Program.cs`, on the builder's **`Services`**, the collection of services registered with the app:
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddValidation();
+
+var app = builder.Build();
+```
+
+**`AddValidation()`** is new in **.NET 10**: it adds built-in validation to **minimal API** endpoints, for every endpoint in the app. Before the handler runs, ASP.NET Core validates its parameters against their data annotations. If anything fails, it returns **`400 Bad Request`** right away, and the handler never runs. No change to the endpoint code is needed.
+
+The request without a name now returns:
+
+```http
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+
+{
+  "title": "One or more validation errors occurred.",
+  "errors": {
+    "Name": ["The Name field is required."]
+  }
+}
+```
+
+`errors` lists each invalid **property** with its messages. More than one rule can fail at once. A name over 50 characters with a price of 559:
+
+```json
+{
+  "title": "One or more validation errors occurred.",
+  "errors": {
+    "Name": ["The field Name must be a string with a maximum length of 50."],
+    "Price": ["The field Price must be between 1 and 100."]
+  }
+}
+```
+
+A `PUT` with `"genre": ""` returns `"Genre": ["The Genre field is required."]`.
