@@ -281,3 +281,171 @@ Faster for the normal dev loop, because no debugger has to attach:
 Each F5 or Ctrl+F5 opens a new browser tab. A REST API doesn't need a browser: it can be tested right in VS Code (see [Testing the API with REST Client](#testing-the-api-with-rest-client)). To stop it, set **`launchBrowser`** to **`false`** in the `http` profile of `launchSettings.json`.
 
 `dotnet run` doesn't open a browser either way.
+
+## What is a REST API?
+
+### Why apps need an API
+
+Think about the apps on your phone, like a weather app, LinkedIn or Spotify. They use a lot of data, but that data can't live on the phone, the **client**: there's too much of it, and it has to be fresh all the time. So it comes from a **server**, a computer that usually lives somewhere in the cloud.
+
+Clients talk to that server through an **API** (**Application Programming Interface**): the way a service defines the **functions** it provides to clients. For example, Spotify's cloud service could have:
+
+- a **get recent songs** function that receives a username and returns that user's 10 most recent songs
+- a **play song** function that receives a song name and returns the stream for that song
+
+A service can offer dozens or hundreds of functions like these. The API lets clients say what they want, so the service can understand and fulfill the request.
+
+### What is REST
+
+**REST** stands for **Representational State Transfer**. It's an **architectural style**: a set of guiding principles that impose conditions on how an API should work. Following them lets you build APIs that are **scalable**, **flexible** and **independent of the technology** used on the client and on the server. A **REST**, or **RESTful**, API is one that conforms to the REST architectural style.
+
+### Resources and URIs
+
+A **resource** is any object, document or thing that the API can receive from or send to clients. In GameStore the main resource is **games**: that's what clients want to query and change. In Spotify a resource could be songs; in LinkedIn, users and posts.
+
+Resources are hosted on a **domain** (a public domain, an intranet location, or `localhost` on your machine) and reached over **HTTP** or **HTTPS**. HTTPS is a must in public environments. Combined, these make a **URI** (**Uniform Resource Identifier**), which clients use to identify and reach the resources:
+
+```
+https://gamestore.com/games
+└─┬─┘   └─────┬─────┘└─┬──┘
+scheme     domain    resource
+```
+
+A URI can have more parts, like a port (`:5269`) or a query string (`?page=2`), but these are the essential ones.
+
+### HTTP methods and CRUD
+
+Clients interact with a REST API like with web pages: they send an **HTTP request** with the resource's URI, and the server sends back an **HTTP response**. What the request does depends on the **HTTP method**:
+
+| Method | Does | CRUD |
+| --- | --- | --- |
+| `POST` | Creates a new resource | **C**reate |
+| `GET` | Retrieves the representation (state) of a resource | **R**ead |
+| `PUT` | Updates an existing resource | **U**pdate |
+| `DELETE` | Deletes a resource | **D**elete |
+
+Because they create, read, update and delete, these are known as the **CRUD** operations. There are other methods (like `PATCH`), but the course focuses on these four.
+
+### The games REST API
+
+**Get all games:**
+
+```http
+GET https://gamestore.com/games
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+[
+  { "id": 1, "name": "Street Fighter II", "genre": "Fighting", "price": 19.99, "releaseDate": "1992-07-15" },
+  { "id": 2, "name": "Final Fantasy VII Rebirth", "genre": "RPG", "price": 69.99, "releaseDate": "2024-02-29" }
+]
+```
+
+A response has:
+
+- a **status code**: `200 OK` means the operation succeeded. There are many others, many of them for failures.
+- a **body**: here, the list of games.
+
+The body isn't HTML: it's **JSON** (**JavaScript Object Notation**), the de facto format for REST APIs because it's easy to read and write and every major programming language supports it.
+
+**Get one game:** add the resource's identifier to the URI.
+
+```http
+GET https://gamestore.com/games/1
+```
+
+The server responds with `200 OK` and that game's state, if it finds it, or `404 Not Found` if it doesn't.
+
+**Create a game:** send a `POST` to the games URI, with the desired state in the **request body**.
+
+```http
+POST https://gamestore.com/games
+Content-Type: application/json
+
+{ "name": "Street Fighter II", "genre": "Fighting", "price": 19.99, "releaseDate": "1992-07-15" }
+```
+
+The server usually replies with **`201 Created`**, the created resource in the body (including the **id** the server assigned, since the client didn't send one), and a **`Location`** header with the URI of the new resource.
+
+**Update a game:** send a `PUT` to the game's URI, with the new state in the body.
+
+```http
+PUT https://gamestore.com/games/1
+Content-Type: application/json
+
+{ "name": "Street Fighter II Turbo", "genre": "Fighting", "price": 9.99, "releaseDate": "1992-07-15" }
+```
+
+`PUT` **completely replaces** the state of the game with that id. The server typically responds with **`204 No Content`**: it worked, and there's nothing to send back.
+
+**Delete a game:** send a `DELETE` to the game's URI.
+
+```http
+DELETE https://gamestore.com/games/1
+```
+
+The server usually responds with **`204 No Content`**.
+
+In summary:
+
+| Endpoint | Request body | Success response |
+| --- | --- | --- |
+| `GET /games` | — | `200 OK` + all games |
+| `GET /games/{id}` | — | `200 OK` + the game (`404 Not Found` if it doesn't exist) |
+| `POST /games` | the new game | `201 Created` + the game + `Location` header |
+| `PUT /games/{id}` | the updated game | `204 No Content` |
+| `DELETE /games/{id}` | — | `204 No Content` |
+
+Common status codes:
+
+| Status | Meaning |
+| --- | --- |
+| `200 OK` | It worked, and the body has the result |
+| `201 Created` | A new resource was created |
+| `204 No Content` | It worked, and there's nothing in the body |
+| `400 Bad Request` | The request was invalid, like missing or wrong data |
+| `404 Not Found` | The resource doesn't exist |
+| `500 Internal Server Error` | Something went wrong on the server |
+
+`2xx` means success, `4xx` a problem with the request (client error), `5xx` a problem on the server.
+
+## Testing the API with REST Client
+
+A REST API can be tested right in VS Code, without a browser, with the **REST Client** extension (by **Huachao Mao**). It's one of the most popular extensions for this, and very easy to use.
+
+With it installed, create a file ending in **`.http`** and write requests in it: the **HTTP method** and the **URL**. In this project it's **`GameStore.Api/games.http`**:
+
+```http
+GET http://localhost:5269
+```
+
+The host and port come from `applicationUrl` in the `http` profile of `launchSettings.json`.
+
+1. Start the API: `dotnet run` inside `GameStore.Api/`.
+2. Click **Send Request**, which appears above the request.
+3. The response opens on the right: the status (`200 OK`), headers like `Content-Type: text/plain; charset=utf-8`, and the body (`Hello World!`).
+
+Requests in the same file are separated by a line with **`###`**:
+
+```http
+GET http://localhost:5269/games
+
+###
+GET http://localhost:5269/games/1
+```
+
+For requests with a body (`POST`, `PUT`), add a `Content-Type` header, then **one empty line**, then the body:
+
+```http
+POST http://localhost:5269/games
+Content-Type: application/json
+
+{
+  "name": "Super Mario Bros. Wonder"
+}
+```
+
+The empty line is required: it's how REST Client (and HTTP itself) separates the headers from the body.
