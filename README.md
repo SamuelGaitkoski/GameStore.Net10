@@ -810,3 +810,34 @@ app.Run();
 ```
 
 `app.MapGamesEndpoints()` reads like a method of `WebApplication`, but the compiler turns it into `GamesEndpoints.MapGamesEndpoints(app)`.
+
+### Route groups
+
+Every endpoint repeated `"/games"` in its route pattern, which is easy to get wrong. A **route group** defines the shared **prefix** once, and the endpoints are added to the group:
+
+```csharp
+public static void MapGamesEndpoints(this WebApplication app)
+{
+    var group = app.MapGroup("/games");
+
+    // GET /games
+    group.MapGet("/", () => games);
+
+    // GET /games/1
+    group.MapGet("/{id}", (int id) => { /* ... */ })
+        .WithName(GetGameEndpointName);
+
+    // POST /games
+    group.MapPost("/", (CreateGameDto newGame) => { /* ... */ });
+
+    // PUT /games/1
+    group.MapPut("/{id}", (int id, UpdateGameDto updatedGame) => { /* ... */ });
+
+    // DELETE /games/1
+    group.MapDelete("/{id}", (int id) => { /* ... */ });
+}
+```
+
+- **`app.MapGroup("/games")`** returns a **`RouteGroupBuilder`**. Endpoints mapped on it get `/games` in front of their pattern.
+- `group.MapGet("/", ...)` is still **`GET /games`**, and `group.MapGet("/{id}", ...)` is still **`GET /games/{id}`**. The URLs clients use don't change.
+- Things that apply to every endpoint can also be set once on the group.
