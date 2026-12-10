@@ -1053,7 +1053,12 @@ There's no visual sign it worked, but the package shows up under **Dependencies 
 </ItemGroup>
 ```
 
-> **Build warning NU1903.** With `Microsoft.EntityFrameworkCore.Sqlite` **10.0.1**, the build warns that a package it depends on, **`SQLitePCLRaw.lib.e_sqlite3` 2.1.11**, has a known high-severity vulnerability ([GHSA-2m69-gcr7-jv3q](https://github.com/advisories/GHSA-2m69-gcr7-jv3q)). The project keeps the version used in the course. Outside of a course, use the latest 10.0.x patch of the EF Core packages, which pulls in a fixed SQLite library.
+> **Build warnings NU1902/NU1903.** The EF Core **10.0.1** packages depend on packages with known vulnerabilities, and the build warns about them:
+>
+> - `Microsoft.EntityFrameworkCore.Sqlite` → **`SQLitePCLRaw.lib.e_sqlite3` 2.1.11**, high severity ([GHSA-2m69-gcr7-jv3q](https://github.com/advisories/GHSA-2m69-gcr7-jv3q))
+> - `Microsoft.EntityFrameworkCore.Design` (added later) → **`System.Security.Cryptography.Pkcs` 9.0.0**, high and moderate severity ([GHSA-846f-f764-76mx](https://github.com/advisories/GHSA-846f-f764-76mx), [GHSA-2fmv-rv2c-59x7](https://github.com/advisories/GHSA-2fmv-rv2c-59x7))
+>
+> The project keeps the versions used in the course. Outside of a course, use the latest 10.0.x patch of the EF Core packages, which depends on fixed versions.
 
 ### The DbContext
 
