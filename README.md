@@ -1767,3 +1767,38 @@ group.MapPost("/", async (CreateGameDto newGame, GameStoreContext dbContext) =>
 - **`async`** on the handler is required to use `await` inside it. It tells the compiler the handler runs asynchronously; its return type becomes a `Task` (here `Task<IResult>`).
 
 **Best practice:** when a method does I/O, look for its **`...Async`** version and use it with **`async`/`await`**.
+
+### GET /games/{id}: reading from the database
+
+```csharp
+// GET /games/1
+group.MapGet("/{id}", async (int id, GameStoreContext dbContext) =>
+{
+    var game = await dbContext.Games.FindAsync(id);
+
+    return game is null ? Results.NotFound() : Results.Ok(
+        new GameDetailsDto(
+            game.Id,
+            game.Name,
+            game.GenreId,
+            game.Price,
+            game.ReleaseDate
+        )
+    );
+})
+.WithName(GetGameEndpointName);
+```
+
+- The DbContext is injected, and the handler is **`async`**.
+- **`FindAsync(id)`** looks a game up by its **primary key**. It returns `null` when there's no such game, so the `404 Not Found` logic stays the same. (`FindAsync` first checks the games the context is already tracking, and only queries the database if it doesn't find it there.)
+- The response is a **`GameDetailsDto`**, not the `Game` entity, for the same reason as in `POST`: don't expose the internal model.
+
+```http
+GET http://localhost:5269/games/1
+```
+
+```http
+HTTP/1.1 200 OK
+
+{ "id": 1, "name": "Super Mario Bros. Wonder", "genreId": 3, "price": 59.99, "releaseDate": "2023-10-20" }
+```
