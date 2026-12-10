@@ -42,11 +42,39 @@ GameStore.Net10/
 └── GameStore.Api/
     ├── GameStore.Api.csproj        # project file
     ├── Program.cs                  # app startup
-    ├── appsettings.json            # configuration
+    ├── appsettings.json            # configuration (logging, connection string)
     ├── appsettings.Development.json
-    └── Properties/
-        └── launchSettings.json     # local run profiles
+    ├── games.http                  # REST Client requests
+    ├── Properties/
+    │   └── launchSettings.json     # local run profiles
+    ├── Data/
+    │   ├── GameStoreContext.cs     # the EF Core DbContext
+    │   ├── DataExtensions.cs       # AddGameStoreDb (register + seed), MigrateDb
+    │   └── Migrations/             # InitialCreate migration + model snapshot
+    ├── Dtos/
+    │   ├── GameSummaryDto.cs       # a game in the list (genre name)
+    │   ├── GameDetailsDto.cs       # one game (genre id)
+    │   ├── CreateGameDto.cs        # POST payload, validated
+    │   ├── UpdateGameDto.cs        # PUT payload, validated
+    │   └── GenreDto.cs
+    ├── Endpoints/
+    │   ├── GamesEndpoints.cs       # /games CRUD
+    │   └── GenresEndpoints.cs      # /genres
+    └── Models/
+        ├── Game.cs                 # entities stored in the database
+        └── Genre.cs
 ```
+
+The project is built step by step; the sections below follow the order of the course.
+
+## Running it
+
+```bash
+cd GameStore.Api
+dotnet run
+```
+
+The API listens on `http://localhost:5269`. On startup it creates `GameStore.db` (SQLite), applies the migrations and seeds the genres. Then use the requests in `GameStore.Api/games.http` with the REST Client extension.
 
 ## Setting up the development environment
 
@@ -2053,7 +2081,7 @@ The course closes by showing the API powering a real, modern UI: a small **React
 
 ### The Vite proxy
 
-The React app runs on the **Vite** dev server. Its configuration, **`vite.config.ts`**, has a **proxy**: whenever a component calls the backend, it calls **`/api/...`**, and Vite forwards it to the backend URL, **removing the `/api` prefix**:
+The React app runs on the **Vite** dev server. Its configuration, **`vite.config.ts`**, has a **proxy**: whenever a component calls the backend, it calls **`/api/...`**, and Vite forwards it to the backend URL, **removing the `/api` prefix**. The course doesn't show the whole file; a Vite proxy that does this looks like:
 
 ```ts
 server: {
