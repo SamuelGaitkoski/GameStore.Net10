@@ -1802,3 +1802,75 @@ HTTP/1.1 200 OK
 
 { "id": 1, "name": "Super Mario Bros. Wonder", "genreId": 3, "price": 59.99, "releaseDate": "2023-10-20" }
 ```
+
+### GET /games: querying all games
+
+```csharp
+// GET /games
+group.MapGet("/", async (GameStoreContext dbContext)
+    => await dbContext.Games
+                      .Include(game => game.Genre)
+                      .Select(game => new GameSummaryDto(
+                          game.Id,
+                          game.Name,
+                          game.Genre!.Name,
+                          game.Price,
+                          game.ReleaseDate
+                      ))
+                      .AsNoTracking()
+                      .ToListAsync());
+```
+
+This is a **LINQ query**, which EF Core translates into one SQL query:
+
+- **`.Select(...)`** **projects** each `Game` entity into the DTO to return, so the internal model isn't exposed.
+- **`game.Genre!.Name`**: this list returns the genre's **name**, not its id. The frontend shows games in a table and only needs the genre as text. It gets it through the **`Genre` navigation property**.
+- **`.AsNoTracking()`**: by default EF Core **tracks** every entity it returns, in case the code changes them and saves them back. Here the results are only read and returned, so tracking is wasted work. Turning it off makes the query **faster** and uses less memory.
+- **`.ToListAsync()`**: runs the query **asynchronously** and returns a **`Task<List<GameSummaryDto>>`**. Without it, the query is an `IQueryable` that hasn't run yet. It needs `using Microsoft.EntityFrameworkCore;`.
+
+#### Include and the navigation property
+
+**`.Include(game => game.Genre)`** asks EF Core to also **load the related genre** when it loads games. Without it, a query that returns `Game` **entities** leaves `game.Genre` as `null`, and reading `game.Genre.Name` would throw a `NullReferenceException`.
+
+When a query **projects with `Select`**, as here, EF Core sees `game.Genre!.Name` in the projection and adds the **`JOIN`** to `Genres` itself, so the genre's name is loaded even without `Include`. In a projection, `Include` is **ignored**. It matters when the query returns the entities themselves.
+
+#### The null-forgiving operator
+
+`Genre` is declared **nullable** (`Genre?`) on purpose: many queries only need `GenreId` (like `GET /games/{id}`, and creating a game in `POST`). So the compiler warns that `game.Genre.Name` might be dereferencing `null`. Here the genre **is** loaded, so the warning can be silenced with the **null-forgiving operator**, **`!`**: `game.Genre!.Name` tells the compiler "this isn't null here". It only affects the compiler's warning; it doesn't check anything at run time.
+
+#### GameDto becomes GameSummaryDto
+
+With `GameDetailsDto` around, the name `GameDto` isn't clear anymore. It's renamed to **`GameSummaryDto`**: the **summary** of a game used in the list, with the genre's **name**. `GameDetailsDto` has the **details** of one game, with the genre's **id**, for the edit screen.
+
+In VS Code: rename the file in the Explorer, then put the cursor on the record name and press **F2** to rename it everywhere it's used.
+
+```csharp
+namespace GameStore.Api.Dtos;
+
+public record GameSummaryDto(
+    int Id,
+    string Name,
+    string Genre,
+    decimal Price,
+    DateOnly ReleaseDate
+);
+```
+
+#### Trying it
+
+`games.http` gets a second `POST`, for **Street Fighter II** with `"genreId": 1` (Fighting). After creating both games:
+
+```http
+GET http://localhost:5269/games
+```
+
+```http
+HTTP/1.1 200 OK
+
+[
+  { "id": 1, "name": "Super Mario Bros. Wonder", "genre": "Platformer", "price": 59.99, "releaseDate": "2023-10-20" },
+  { "id": 2, "name": "Street Fighter II", "genre": "Fighting", "price": 19.99, "releaseDate": "1992-07-15" }
+]
+```
+
+The `Games` table only stores **genre ids**, but the response has the genre **names**, from the `Genres` table.
