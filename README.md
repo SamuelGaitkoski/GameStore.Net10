@@ -1104,3 +1104,149 @@ var app = builder.Build();
 - Services must be registered **before `builder.Build()`**.
 
 The hard-coded connection string is moved to configuration later, in [Configuration](#configuration).
+
+## Creating the database with migrations
+
+The app can talk to SQLite now, but the database file doesn't exist yet. EF Core **migrations** create it.
+
+A **migration** incrementally updates the database **schema** to keep it in sync with the app's **data model**, while **preserving the data** already in the database. There's no database yet, so the first migration creates the initial schema.
+
+Two things are needed for that.
+
+### 1. The dotnet-ef tool
+
+**`dotnet-ef`** provides the commands that create and run migrations. It's on nuget.org as **`dotnet-ef`**; the course uses the latest stable version, **10.0.1**, and installs it with the command shown on its page:
+
+```bash
+dotnet tool install --global dotnet-ef --version 10.0.1
+```
+
+It's a **global tool**: it has nothing to do with the current project, and once installed, it's available to every project on the machine. That also means there's **one version per machine**. Since .NET 10, the **`dnx`** command can also run a specific tool version **without installing it**, which avoids replacing a global `dotnet-ef` that other projects use:
+
+```bash
+dnx dotnet-ef@10.0.1 -- migrations add InitialCreate --output-dir Data/Migrations
+```
+
+Everything after `--` goes to `dotnet-ef`. The commands below are written as `dotnet ef ...`, for the global install.
+
+### 2. The Microsoft.EntityFrameworkCore.Design package
+
+Install **`Microsoft.EntityFrameworkCore.Design`**, version **10.0.1**, in the project (Solution Explorer → **Add NuGet Package...**, or):
+
+```bash
+dotnet add package Microsoft.EntityFrameworkCore.Design --version 10.0.1
+```
+
+It's the **tooling brain** of EF Core: it gives `dotnet-ef` what it needs to **find the DbContext**, **build the model**, and **generate migrations** and other code. It's only used at design time, so it's added with **`PrivateAssets="all"`**: it isn't passed on to projects that reference this one.
+
+```xml
+<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.1">
+  <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+  <PrivateAssets>all</PrivateAssets>
+</PackageReference>
+```
+
+### Adding the first migration
+
+Inside `GameStore.Api/`:
+
+```bash
+dotnet ef migrations add InitialCreate --output-dir Data/Migrations
+```
+
+- **`migrations add InitialCreate`**: create a migration named **`InitialCreate`**, the initial creation of the database.
+- **`--output-dir Data/Migrations`**: put the files in **`Data/Migrations`**, next to the other EF Core files. Without it, they go to a `Migrations` folder in the project root.
+
+The tool **builds** the app, then generates three files:
+
+| File | What it is |
+| --- | --- |
+| `<timestamp>_InitialCreate.cs` | The migration itself: the `Up` and `Down` methods |
+| `<timestamp>_InitialCreate.Designer.cs` | Metadata EF Core uses: the model as it was when the migration was created |
+| `GameStoreContextModelSnapshot.cs` | A snapshot of the **current** model. EF Core compares it to the model when adding the next migration, to find what changed |
+
+The **timestamp** in the name is the date and time the migration was generated (`20261210000228` here), so migrations sort in the order they were created.
+
+`InitialCreate` is a class that inherits from **`Migration`** and has two methods:
+
+**`Up`** takes the database from its current state **to the new one**:
+
+```csharp
+migrationBuilder.CreateTable(
+    name: "Genres",
+    columns: table => new
+    {
+        Id = table.Column<int>(type: "INTEGER", nullable: false)
+            .Annotation("Sqlite:Autoincrement", true),
+        Name = table.Column<string>(type: "TEXT", nullable: false)
+    },
+    constraints: table =>
+    {
+        table.PrimaryKey("PK_Genres", x => x.Id);
+    });
+
+migrationBuilder.CreateTable(
+    name: "Games",
+    columns: table => new
+    {
+        Id = table.Column<int>(type: "INTEGER", nullable: false)
+            .Annotation("Sqlite:Autoincrement", true),
+        Name = table.Column<string>(type: "TEXT", nullable: false),
+        GenreId = table.Column<int>(type: "INTEGER", nullable: false),
+        Price = table.Column<decimal>(type: "TEXT", nullable: false),
+        ReleaseDate = table.Column<DateOnly>(type: "TEXT", nullable: false)
+    },
+    constraints: table =>
+    {
+        table.PrimaryKey("PK_Games", x => x.Id);
+        table.ForeignKey(
+            name: "FK_Games_Genres_GenreId",
+            column: x => x.GenreId,
+            principalTable: "Genres",
+            principalColumn: "Id",
+            onDelete: ReferentialAction.Cascade);
+    });
+
+migrationBuilder.CreateIndex(
+    name: "IX_Games_GenreId",
+    table: "Games",
+    column: "GenreId");
+```
+
+- The **`Genres`** table is created first, with its **primary key**, because `Games` points to it.
+- The **`Games`** table has a column for each property of the `Game` model, with **SQLite data types**. SQLite has only a few storage types, so `decimal` and `DateOnly` are stored as **`TEXT`**, and EF Core converts them back when reading.
+- **`FK_Games_Genres_GenreId`**: the **foreign key** from `Games.GenreId` to `Genres.Id`. **`ReferentialAction.Cascade`** means deleting a genre also deletes its games. That's EF Core's default for a **required** relationship.
+- **`IX_Games_GenreId`**: an **index** on the foreign key column, so finding a genre's games is fast.
+
+**`Down`** takes the database **back to the previous state**, if the migration is ever removed. It drops `Games` first, then `Genres`, the reverse order, because `Games` depends on `Genres`:
+
+```csharp
+migrationBuilder.DropTable(name: "Games");
+migrationBuilder.DropTable(name: "Genres");
+```
+
+### Applying the migration
+
+```bash
+dotnet ef database update
+```
+
+This runs the pending migrations' `Up` code against the database, creating it if it doesn't exist. The output shows the SQL EF Core runs:
+
+- **`__EFMigrationsHistory`**: a table that records which migrations have been applied, so the next update knows where to start.
+- **`__EFMigrationsLock`**: new in EF Core 9 and later. It stops two processes from migrating the same database at the same time.
+- `CREATE TABLE "Genres"`, `CREATE TABLE "Games"` and `CREATE INDEX "IX_Games_GenreId"`: the migration itself.
+- An `INSERT INTO "__EFMigrationsHistory"` that records `InitialCreate` as applied.
+
+The database file, **`GameStore.Api/GameStore.db`**, now exists. It's in `.gitignore`: it's generated, and each machine creates its own.
+
+### Exploring the database in VS Code
+
+The **SQLite** extension (by **alexcvzz**) is a simple way to look at a SQLite database:
+
+1. Install **SQLite** from the Extensions view.
+2. In the File Explorer, right-click **`GameStore.db`** → **Open Database**.
+3. A **SQLITE EXPLORER** section appears at the bottom of the Explorer. Expand the database to see the tables and their columns.
+4. Click the **▶** next to a table to see its rows.
+
+`__EFMigrationsHistory` has one row: the migration id (`20261210000228_InitialCreate`) and the EF Core version that applied it (`10.0.1`). `Genres` has `Id` and `Name`; `Games` has all the game columns.
