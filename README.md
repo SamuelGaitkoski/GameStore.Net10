@@ -1411,3 +1411,70 @@ app.Run();
 ```
 
 The `using GameStore.Api.Models;` directive isn't needed in `Program.cs` anymore. In VS Code, `Ctrl+.` (`Cmd+.`) on a `using` → **Remove unnecessary usings** cleans them up.
+
+## Configuration
+
+### Why not hard-code the connection string
+
+The connection string is hard-coded in C#. When the API moves to another environment, like a cloud deployment, the connection string will be different, and the code would need to change for each environment, then change back for local development. That's error-prone.
+
+### Configuration sources
+
+ASP.NET Core reads configuration from **configuration sources**. One of the most popular, especially for local development, is **`appsettings.json`**, which holds all sorts of settings as JSON. Others include:
+
+- **command-line arguments**
+- **environment variables**
+- **user secrets** (the Secret Manager)
+- cloud sources like **Azure Key Vault**
+
+The runtime **combines** every available source into a single configuration object, which implements **`IConfiguration`**. The API reads from it without knowing where each value came from. When the same key is in more than one source, the source added **later wins**. In a default app the order is: `appsettings.json`, then `appsettings.{Environment}.json`, then user secrets (in Development), then environment variables, then command-line arguments.
+
+**Never store credentials in `appsettings.json`.** It's committed with the code. Keeping the SQLite connection string there is fine only because it has **no credentials**. For a database server that needs a user and password, use **user secrets** for local development, and a secure source like environment variables or Azure Key Vault elsewhere.
+
+### Reading the connection string
+
+`appsettings.json` has a well-known section for connection strings, **`ConnectionStrings`**. Each one is a key-value pair; the key here is **`GameStore`**:
+
+```json
+{
+  "Logging": { ... },
+  "AllowedHosts": "*",
+  "ConnectionStrings": {
+    "GameStore": "Data Source=GameStore.db"
+  }
+}
+```
+
+In `AddGameStoreDb`, the hard-coded string is replaced with:
+
+```csharp
+var connString = builder.Configuration.GetConnectionString("GameStore");
+```
+
+**`builder.Configuration`** is the combined `IConfiguration`. **`GetConnectionString("GameStore")`** reads the key `GameStore` inside `ConnectionStrings`. It's a shortcut for `builder.Configuration["ConnectionStrings:GameStore"]`. With a breakpoint on the next line and **F5**, hovering over `connString` shows the value read from `appsettings.json`.
+
+### Overriding it with an environment variable
+
+The same code can now get a different value in another environment, without changing any C#. For example, with an **environment variable**.
+
+The name follows the configuration **hierarchy**: the section, **two underscores** (`__`), then the key. `ConnectionStrings:GameStore` becomes **`ConnectionStrings__GameStore`**. (`:` also works on some platforms, but `__` works everywhere.)
+
+To pretend this is production with a different database, in PowerShell (used in the course):
+
+```powershell
+$env:ConnectionStrings__GameStore = "Data Source=GameStoreProduction.db"
+dotnet run
+```
+
+In bash or zsh (macOS, Linux):
+
+```bash
+export ConnectionStrings__GameStore="Data Source=GameStoreProduction.db"
+dotnet run
+```
+
+A new **`GameStoreProduction.db`** file is created, and the migrations and seeding run on it: environment variables come after `appsettings.json`, so their value wins.
+
+The variable only lives in **that terminal session**. Close the terminal (or run `unset ConnectionStrings__GameStore` / `Remove-Item Env:ConnectionStrings__GameStore`), and `dotnet run` uses `GameStore.db` from `appsettings.json` again. Delete `GameStoreProduction.db` afterwards.
+
+This is what makes the configuration system powerful: the code reading the value is the same everywhere; only where the value comes from changes.
