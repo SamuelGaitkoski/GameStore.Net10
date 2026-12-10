@@ -1588,3 +1588,111 @@ So every time an endpoint runs, a **new `GameStoreContext`** is created for that
 - **The DbContext isn't thread-safe.** A single instance shared by concurrent requests would cause concurrency issues.
 - **One context per request is one unit of work:** easier to manage transactions and keep data consistent, without other requests interfering.
 - **Memory:** a context tracks the entities it loads. A long-lived one would keep tracking more and more of them. A short-lived one keeps memory low, which can also improve performance.
+
+## Using the database in the endpoints
+
+### POST /games: saving to the database
+
+To use the DbContext in an endpoint, add it as a **parameter of the handler**. The service container resolves, constructs and injects a new `GameStoreContext` (one per request, since it's scoped):
+
+```csharp
+// POST /games
+group.MapPost("/", (CreateGameDto newGame, GameStoreContext dbContext) =>
+{
+    Game game = new()
+    {
+        Name = newGame.Name,
+        GenreId = newGame.GenreId,
+        Price = newGame.Price,
+        ReleaseDate = newGame.ReleaseDate
+    };
+
+    dbContext.Games.Add(game);
+    dbContext.SaveChanges();
+
+    GameDetailsDto gameDto = new(
+        game.Id,
+        game.Name,
+        game.GenreId,
+        game.Price,
+        game.ReleaseDate
+    );
+
+    return Results.CreatedAtRoute(GetGameEndpointName, new { id = gameDto.Id }, gameDto);
+});
+```
+
+ASP.NET Core tells the two parameters apart: `CreateGameDto` comes from the **body**, and `GameStoreContext` is a **registered service**, so it comes from the **container**.
+
+#### The game is now an entity
+
+The handler creates a **`Game`** (the model stored in the database) instead of a `GameDto`:
+
+- **`Id` isn't set.** The database generates it when the game is inserted (SQLite's `AUTOINCREMENT` on the primary key, as in the migration).
+- **`Name` must be set** in the initializer, because it's `required`.
+- **`GenreId`** is set, not the `Genre` navigation property: the id is all the foreign key needs.
+
+#### The DTO sends a genre id now
+
+`CreateGameDto` had a `string Genre`. That doesn't work with the database: when the frontend creates a game, the user picks a genre from a list, and the frontend sends that genre's **id**. So `Genre` becomes **`GenreId`**:
+
+```csharp
+public record CreateGameDto(
+    [Required][StringLength(50)] string Name,
+    [Range(1, 50)] int GenreId,
+    [Range(1, 100)] decimal Price,
+    DateOnly ReleaseDate
+);
+```
+
+**`[Range(1, 50)]`** allows up to 50 genres to start with. An `int` always has a value (0 when the JSON leaves it out), so `[Required]` wouldn't catch a missing genre; `Range` starting at 1 does.
+
+#### Add and SaveChanges
+
+- **`dbContext.Games.Add(game)`** doesn't send anything to the database. It asks EF Core's **change tracker** to start tracking the game as one to **insert**.
+- **`dbContext.SaveChanges()`** translates every pending change in the change tracker into **SQL** (an `INSERT` here) and runs it. After it returns, **`game.Id` holds the id the database generated**.
+
+#### Don't return the entity
+
+`CreatedAtRoute` was returning the game. Now `game` is the **internal model**, the shape the database uses. As a good practice, **never expose the internal details of the system to clients**: if the entity were returned, any change to the data model would break the clients. The API returns a **DTO** instead, keeping the contract stable while the data model stays flexible.
+
+`GameDto` doesn't fit, since it has the genre as a `string`. So there's a new DTO, `Dtos/GameDetailsDto.cs`, with the genre **id**:
+
+```csharp
+namespace GameStore.Api.Dtos;
+
+public record GameDetailsDto(
+    int Id,
+    string Name,
+    int GenreId,
+    decimal Price,
+    DateOnly ReleaseDate
+);
+```
+
+The `GameDetailsDto` is built from the saved `game`, after `SaveChanges`, so it has the generated id, and it's used for both the route values and the body of the `201 Created` response.
+
+#### Trying it
+
+The `POST` request in `games.http` now sends a **`genreId`**. To find the id, open the `Genres` table in the SQLite Explorer: **Platformer** is **3**.
+
+```http
+POST http://localhost:5269/games
+Content-Type: application/json
+
+{
+  "name": "Super Mario Bros. Wonder",
+  "genreId": 3,
+  "price": 59.99,
+  "releaseDate": "2023-10-20"
+}
+```
+
+```http
+HTTP/1.1 201 Created
+Location: http://localhost:5269/games/1
+
+{ "id": 1, "name": "Super Mario Bros. Wonder", "genreId": 3, "price": 59.99, "releaseDate": "2023-10-20" }
+```
+
+The **`id`** came from **SQLite**: most databases generate ids for new rows by following a sequence. The game shows up in the `Games` table in the SQLite Explorer.
