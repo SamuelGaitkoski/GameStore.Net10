@@ -1927,3 +1927,30 @@ Content-Type: application/json
 ```
 
 The response is `204 No Content`, and `GET /games/2` returns the new name and price. (`games.http` now targets game **2** in the get-by-id and update requests.)
+
+### DELETE /games/{id}: deleting from the database
+
+```csharp
+// DELETE /games/1
+group.MapDelete("/{id}", async (int id, GameStoreContext dbContext) =>
+{
+    await dbContext.Games
+                   .Where(game => game.Id == id)
+                   .ExecuteDeleteAsync();
+
+    return Results.NoContent();
+});
+```
+
+- **`.Where(game => game.Id == id)`** filters the games down to the one to delete.
+- **`.ExecuteDeleteAsync()`** runs a **`DELETE`** statement for every row that matches the filter, **directly in the database**. This is a **bulk delete**.
+
+It's efficient: a **single round trip** to the database. The other way, loading the game with `FindAsync`, calling `Remove`, then `SaveChangesAsync`, takes two. There's **no `SaveChangesAsync`** call: `ExecuteDeleteAsync` runs right away and doesn't go through the change tracker. After the line runs, the game is gone, if it ever existed.
+
+Like before, `204 No Content` is returned whether or not the game existed.
+
+To try it without losing a real game, create a **test game** with the `POST` request, delete it (it got id **3** here), then `GET /games/3` returns `404 Not Found`.
+
+```http
+DELETE http://localhost:5269/games/3
+```
