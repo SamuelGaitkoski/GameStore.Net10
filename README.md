@@ -1250,3 +1250,46 @@ The **SQLite** extension (by **alexcvzz**) is a simple way to look at a SQLite d
 4. Click the **▶** next to a table to see its rows.
 
 `__EFMigrationsHistory` has one row: the migration id (`20261210000228_InitialCreate`) and the EF Core version that applied it (`10.0.1`). `Genres` has `Id` and `Name`; `Games` has all the game columns.
+
+### Applying migrations on startup
+
+Running `dotnet ef database update` after every new migration gets repetitive. For **local development**, the app can apply any pending migrations itself when it starts.
+
+`Data/DataExtensions.cs`, another static class with an extension method on `WebApplication`:
+
+```csharp
+using Microsoft.EntityFrameworkCore;
+
+namespace GameStore.Api.Data;
+
+public static class DataExtensions
+{
+    public static void MigrateDb(this WebApplication app)
+    {
+        using var scope = app.Services.CreateScope();
+        var dbContext = scope.ServiceProvider
+                             .GetRequiredService<GameStoreContext>();
+        dbContext.Database.Migrate();
+    }
+}
+```
+
+- **`app.Services.CreateScope()`** creates a **scope**. The DbContext is registered as a **scoped** service (see [Service lifetimes](#service-lifetimes)), and scoped services can only be resolved inside a scope. Normally each HTTP request is a scope; at startup there's no request, so the code creates one. **`using`** disposes the scope, and the DbContext with it, at the end of the method.
+- **`GetRequiredService<GameStoreContext>()`** gets a `GameStoreContext` instance from the scope's service provider. It throws if the service isn't registered.
+- **`dbContext.Database.Migrate()`** applies every **pending** migration, creating the database if it doesn't exist. Migrations already applied, according to `__EFMigrationsHistory`, are skipped.
+
+In `Program.cs`, it runs after the app is built and before `app.Run()`:
+
+```csharp
+var app = builder.Build();
+
+app.MapGamesEndpoints();
+
+app.MigrateDb();
+
+app.Run();
+```
+
+To check it: delete `GameStore.db` and run `dotnet run`. The database file is created again on startup. From now on, adding a migration is enough: it's applied the next time the app starts.
+
+This is handy for local development. In production, migrations are usually applied as a separate, controlled step of the deployment, not by every app instance on startup.
