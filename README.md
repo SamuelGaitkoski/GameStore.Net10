@@ -2046,3 +2046,63 @@ The backend API is complete:
 | `PUT /games/{id}` | `204 No Content`, `404 Not Found` or `400 Bad Request` |
 | `DELETE /games/{id}` | `204 No Content` |
 | `GET /genres` | `200 OK` + `GenreDto[]` |
+
+## Connecting the React frontend
+
+The course closes by showing the API powering a real, modern UI: a small **React** app Julio prepared, **`GameStore.React`**, which sits next to `GameStore.Api` in his workspace. The course doesn't go into how the React app works, only how to point it at the API. That app isn't part of this repository.
+
+### The Vite proxy
+
+The React app runs on the **Vite** dev server. Its configuration, **`vite.config.ts`**, has a **proxy**: whenever a component calls the backend, it calls **`/api/...`**, and Vite forwards it to the backend URL, **removing the `/api` prefix**:
+
+```ts
+server: {
+  proxy: {
+    '/api': {
+      target: 'http://localhost:5269',
+      changeOrigin: true,
+      rewrite: (path) => path.replace(/^\/api/, ''),
+    },
+  },
+},
+```
+
+So **`/api/games`** in the browser reaches **`http://localhost:5269/games`**. The `target` is the API's **`applicationUrl`** from the `http` profile in `launchSettings.json`. Because the browser only talks to the Vite server (same origin), the API doesn't need **CORS** for local development.
+
+### Running both
+
+Two terminals:
+
+```bash
+# terminal 1: the API
+cd GameStore.Api
+dotnet run
+```
+
+```bash
+# terminal 2: the React app (Node.js)
+cd GameStore.React
+npm run dev
+```
+
+Vite prints its local URL, **`http://localhost:5173`**. Opening it shows the games created earlier with REST Client: the home page loads them from `GET /games`.
+
+### Watching the calls
+
+In the browser, **F12** opens the developer tools. In the **Network** tab, the **Fetch/XHR** filter shows only the calls the frontend makes to the backend with **`fetch`** (JavaScript's API for calling external services):
+
+- Loading the page: **`GET /api/games`** → `200`.
+- **New Game** opens the form and calls **`GET /api/genres`** to fill the genre list.
+- Saving a new game (say **Astro Bot**, Platformer, released 2024-09-06): **`POST /api/games`** → **`201 Created`**, the same response REST Client got.
+- Editing a game (renaming Street Fighter II Turbo, changing its price): **`PUT /api/games/{id}`** → `204`.
+- Deleting a game: **`DELETE /api/games/{id}`** → `204`.
+
+A full-stack app, powered by the .NET API and a React frontend.
+
+## Where to go from here
+
+- **Code organization:** everything is in one project. In big apps, a **vertical slice architecture** keeps each feature clean and isolated.
+- **Authentication and authorization:** securing the API, for example with **Microsoft Entra ID**, common in enterprise organizations.
+- **Integration testing:** testing the endpoints the way real requests hit them.
+- **Containers and the cloud:** containerizing the app and deploying it to **Azure**.
+- **Full stack:** a modern React frontend end to end.
