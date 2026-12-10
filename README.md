@@ -1696,3 +1696,74 @@ Location: http://localhost:5269/games/1
 ```
 
 The **`id`** came from **SQLite**: most databases generate ids for new rows by following a sequence. The game shows up in the `Games` table in the SQLite Explorer.
+
+## Asynchronous programming
+
+### Making breakfast
+
+Making breakfast **synchronously**: heat the pan, then fry the eggs; when the eggs are done, toast the bread; when the bread is done, spread jam or peanut butter on it; finally pour the orange juice. Each task starts only after the previous one is finished. About **30 minutes**.
+
+On a busy weekday you'd do it differently: start heating the pan, and **while** it heats, start toasting the bread, and while both happen, pour the juice. When the pan is hot, go back and fry the eggs; when the toast pops, go back and spread the jam. About **15 minutes**.
+
+- **Synchronous:** a new task doesn't start until the previous one is complete.
+- **Asynchronous:** you don't wait for a task to complete before starting the next one. You start as many tasks as you can, and turn back to each one when it's ready to continue.
+
+### In a web server
+
+ASP.NET Core can work the same way. When a request arrives, the endpoint starts handling it **asynchronously**, so the web server (the cook) is free to handle the **next request** right away:
+
+1. The endpoint starts an asynchronous call to the DbContext, which asynchronously requests data from the database.
+2. Meanwhile, the server is already handling other requests, also asynchronously.
+3. When the database returns the data, the DbContext **resumes** and hands it to the endpoint, which resumes too, turns the entities into DTOs, and sends the response.
+
+Benefits:
+
+- **Performance and responsiveness:** callers aren't blocked; the server's resources are freed to do other work.
+- **Scalability:** the app handles many requests and users at once without getting stuck waiting for **I/O** (database, network, files).
+- **Simple code:** **`Task`** objects with the **`async`** and **`await`** keywords make asynchronous code read almost like synchronous code, without dealing with threads and callbacks directly.
+
+### Why it matters in the endpoints
+
+Each request runs on a **thread** from the .NET **thread pool**. When the handler runs synchronously, that thread is **held** until the handler finishes, even while it's only **waiting**.
+
+`dbContext.SaveChanges()` is the line that talks to the database: it leaves the .NET process to reach an **external resource**. Locally that's fast, but in production the database could be in the cloud and take a while to answer. During that wait, the thread does nothing, yet can't be used for anything else.
+
+### Async methods and Task
+
+Methods like this usually have an **async version**, named with the **`Async`** suffix:
+
+| Method | Returns |
+| --- | --- |
+| `SaveChanges()` | `int`: the number of rows written |
+| `SaveChangesAsync()` | **`Task<int>`**: a task that completes with that number |
+
+A **`Task`** represents work that's **in progress**. Calling `SaveChangesAsync()` **starts** the work and returns the task **right away**, without waiting for it. If the code just continued, it would build and return the response **before** the game was saved.
+
+The old way to continue after a task was **`ContinueWith`**:
+
+```csharp
+dbContext.SaveChangesAsync().ContinueWith(task =>
+{
+    // the rest of the logic, once the save is done
+});
+```
+
+The much better syntax is **`async`** and **`await`**:
+
+```csharp
+// POST /games
+group.MapPost("/", async (CreateGameDto newGame, GameStoreContext dbContext) =>
+{
+    Game game = new() { /* ... */ };
+
+    dbContext.Games.Add(game);
+    await dbContext.SaveChangesAsync();
+
+    // ...build the GameDetailsDto and return CreatedAtRoute
+});
+```
+
+- **`await`** says: wait for this task to complete **without blocking the thread**. While the database works, the thread goes back to the thread pool and can serve other requests. When the task completes, the method **resumes** on the next line, possibly on a different thread.
+- **`async`** on the handler is required to use `await` inside it. It tells the compiler the handler runs asynchronously; its return type becomes a `Task` (here `Task<IResult>`).
+
+**Best practice:** when a method does I/O, look for its **`...Async`** version and use it with **`async`/`await`**.
