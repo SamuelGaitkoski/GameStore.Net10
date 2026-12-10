@@ -1327,3 +1327,45 @@ The levels, from most to least detailed: `Trace`, `Debug`, `Information`, `Warni
 `appsettings.Development.json` also has a `Logging` section, which wins in Development for the keys it sets. It doesn't set this category, so the value from `appsettings.json` applies.
 
 Deleting `GameStore.db` and running the app again: the migration still runs and creates the database, but the SQL statements aren't in the console anymore. That's also why SQLite is handy for learning: to start over, delete one file.
+
+## Seeding the genres
+
+The **`Genres`** table starts **empty**. Every game needs a genre (the foreign key requires it), so no game could be created. The course doesn't add endpoints to manage genres, so instead the database is **seeded** with a few genres when the app starts.
+
+`AddSqlite` takes an optional **`optionsAction`**: a delegate that configures the DbContext options. One of them is **`UseSeeding`**:
+
+```csharp
+using GameStore.Api.Models;
+
+// ...
+
+var connString = "Data Source=GameStore.db";
+builder.Services.AddSqlite<GameStoreContext>(
+    connString,
+    optionsAction: options => options.UseSeeding((context, _) =>
+    {
+        if (!context.Set<Genre>().Any())
+        {
+            context.Set<Genre>().AddRange(
+                new Genre { Name = "Fighting" },
+                new Genre { Name = "RPG" },
+                new Genre { Name = "Platformer" },
+                new Genre { Name = "Racing" },
+                new Genre { Name = "Sports" }
+            );
+
+            context.SaveChanges();
+        }
+    })
+);
+```
+
+- **`UseSeeding`** (EF Core 9 and later) registers a function that EF Core runs **every time `Migrate()`** (or `EnsureCreated()`) is called, right after the migrations, so on **every app startup** here.
+- It receives the **DbContext** (`context`) and a second parameter, a `bool` that says whether migrations made changes to the schema. It isn't needed here, so it's **discarded** with **`_`**.
+- **`context.Set<Genre>()`** gets the `DbSet<Genre>`. The seeding function receives a plain `DbContext`, not a `GameStoreContext`, so the `Genres` property isn't available.
+- **`if (!...Any())`**: since the function runs on every startup, it only adds genres when the table is **empty**. Without this check, every start would add five more.
+- **`AddRange`** tells EF Core to track the new genres; **`SaveChanges()`** actually inserts them.
+
+After a run, `Genres` has five rows, with ids **1** (Fighting) to **5** (Sports). Restarting the app keeps it at five.
+
+**`UseAsyncSeeding`.** `UseSeeding` is used by the **synchronous** `Migrate()`. The **asynchronous** `MigrateAsync()` uses a separate function registered with **`UseAsyncSeeding`**. EF Core recommends registering **both**, with the same logic, so seeding works whichever one runs, including the EF Core tools.
