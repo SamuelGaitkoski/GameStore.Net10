@@ -1369,3 +1369,45 @@ builder.Services.AddSqlite<GameStoreContext>(
 After a run, `Genres` has five rows, with ids **1** (Fighting) to **5** (Sports). Restarting the app keeps it at five.
 
 **`UseAsyncSeeding`.** `UseSeeding` is used by the **synchronous** `Migrate()`. The **asynchronous** `MigrateAsync()` uses a separate function registered with **`UseAsyncSeeding`**. EF Core recommends registering **both**, with the same logic, so seeding works whichever one runs, including the EF Core tools.
+
+### Moving the database setup out of Program.cs
+
+The connection string and the seeding logic make `Program.cs` long and harder to read. They move to a new extension method in **`Data/DataExtensions.cs`**, next to `MigrateDb`, so `Program.cs` only needs one line:
+
+```csharp
+public static void AddGameStoreDb(this WebApplicationBuilder builder)
+{
+    var connString = "Data Source=GameStore.db";
+    builder.Services.AddSqlite<GameStoreContext>(
+        connString,
+        optionsAction: options => options.UseSeeding((context, _) =>
+        {
+            // ...same seeding logic
+        })
+    );
+}
+```
+
+This one extends **`WebApplicationBuilder`**, the type of `builder`, because it registers services. `MigrateDb` extends `WebApplication`, because it runs after the app is built.
+
+`Program.cs`:
+
+```csharp
+using GameStore.Api.Data;
+using GameStore.Api.Endpoints;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddValidation();
+builder.AddGameStoreDb();
+
+var app = builder.Build();
+
+app.MapGamesEndpoints();
+
+app.MigrateDb();
+
+app.Run();
+```
+
+The `using GameStore.Api.Models;` directive isn't needed in `Program.cs` anymore. In VS Code, `Ctrl+.` (`Cmd+.`) on a `using` → **Remove unnecessary usings** cleans them up.
