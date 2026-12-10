@@ -1478,3 +1478,113 @@ A new **`GameStoreProduction.db`** file is created, and the migrations and seedi
 The variable only lives in **that terminal session**. Close the terminal (or run `unset ConnectionStrings__GameStore` / `Remove-Item Env:ConnectionStrings__GameStore`), and `dotnet run` uses `GameStore.db` from `appsettings.json` again. Delete `GameStoreProduction.db` afterwards.
 
 This is what makes the configuration system powerful: the code reading the value is the same everywhere; only where the value comes from changes.
+
+## Dependency injection
+
+### The problem
+
+Take two classes, `MyService` and `MyLogger`. `MyService` calls `MyLogger.LogThis(...)` to write messages to a file whenever it does something important. Since `MyService` uses `MyLogger`, **`MyLogger` is a dependency of `MyService`**.
+
+Without dependency injection, `MyService` creates its own `MyLogger`:
+
+```csharp
+public class MyService
+{
+    private readonly MyLogger logger;
+
+    public MyService()
+    {
+        logger = new MyLogger();
+    }
+
+    public void DoSomething()
+    {
+        logger.LogThis("I'm doing something");
+    }
+}
+```
+
+Now the authors of `MyLogger` change its constructor to require a `MyFileWriter`, which defines the output file:
+
+```csharp
+public MyService()
+{
+    logger = new MyLogger(new MyFileWriter("output.log"));
+}
+```
+
+That small change shows the problems:
+
+- **Tight coupling:** whenever `MyLogger` changes, `MyService` has to change too.
+- **`MyService` has to know how to build and configure `MyLogger`**, including which file to write to.
+- **Hard to test:** a unit test can't replace `MyLogger` with a mock or stub, so every test writes a real log file. That slows tests down, and assumes they can write files at all.
+
+### Injecting the dependency
+
+With **dependency injection**, `MyService` doesn't create `MyLogger`. It **receives** it as a **constructor parameter**:
+
+```csharp
+public class MyService(MyLogger logger)
+{
+    public void DoSomething()
+    {
+        logger.LogThis("I'm doing something");
+    }
+}
+```
+
+`MyService` doesn't know how to build or configure the logger. It just receives one and uses it.
+
+So who creates it? ASP.NET Core has a **service container**, **`IServiceProvider`**:
+
+1. On **startup**, usually in `Program.cs`, the app **registers** `MyLogger` and its other dependencies with the container.
+2. When a request arrives and the app needs a `MyService`, the container sees its dependencies, then **resolves**, **constructs** and **injects** them into a new `MyService` through its constructor.
+
+```
+ Program.cs:  builder.Services.AddScoped<MyLogger>();   ── register
+ Request:     IServiceProvider ── new MyLogger(...) ──▶ new MyService(logger)
+```
+
+Benefits:
+
+- `MyService` **isn't affected by changes** to its dependencies. `MyLogger`'s constructor can change any number of times.
+- `MyService` doesn't create or configure `MyLogger`.
+- Tests can pass in a fake logger.
+- With **minimal APIs**, dependencies can also be injected as **parameters of the endpoint handlers**, which is how the endpoints get the DbContext below.
+
+### Service lifetimes
+
+When should the container create a **new** instance, and when should it **reuse** one? If a second request arrives, does it get the same `MyLogger`? What if another service in the same request also needs `MyLogger`?
+
+That's the **service lifetime**: how long each instance lives. There are three:
+
+| Lifetime | Registered with | Instances |
+| --- | --- | --- |
+| **Transient** | `AddTransient` | A **new** instance **every time** one is requested |
+| **Scoped** | `AddScoped` | **One per HTTP request**, shared by everything in that request |
+| **Singleton** | `AddSingleton` | **One for the whole app**, shared by every request |
+
+**Scoped** is the one that matters here, because it's how the DbContext is registered. Say `MyLogger` keeps some state that has to be shared by every class taking part in one HTTP request. Registering it with **`AddScoped<MyLogger>()`** gives:
+
+- When a request arrives, the container creates a new `MyLogger` and injects it into `MyService`.
+- Any **other service in the same request** that needs `MyLogger` gets **the same instance**.
+- A **new request** gets a **brand-new** `MyLogger`, unrelated to the previous one.
+
+So scoped services are **created once per HTTP request and reused within it**.
+
+### The DbContext is scoped
+
+`AddSqlite<GameStoreContext>(...)` in `AddGameStoreDb` is where the DbContext is registered with the service container. It registers it with a **scoped** lifetime, the same as this would:
+
+```csharp
+builder.Services.AddScoped<GameStoreContext>();
+```
+
+(`AddSqlite` also configures the DbContext options with the SQLite provider and connection string, which `AddScoped` alone wouldn't.)
+
+So every time an endpoint runs, a **new `GameStoreContext`** is created for that request, and it's **disposed** when the request ends. Why scoped and not singleton or transient?
+
+- **Database connections are limited and relatively expensive.** A short-lived context opens and closes its connections efficiently.
+- **The DbContext isn't thread-safe.** A single instance shared by concurrent requests would cause concurrency issues.
+- **One context per request is one unit of work:** easier to manage transactions and keep data consistent, without other requests interfering.
+- **Memory:** a context tracks the entities it loads. A long-lived one would keep tracking more and more of them. A short-lived one keeps memory low, which can also improve performance.
