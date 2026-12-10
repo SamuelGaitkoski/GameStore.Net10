@@ -1874,3 +1874,56 @@ HTTP/1.1 200 OK
 ```
 
 The `Games` table only stores **genre ids**, but the response has the genre **names**, from the `Genres` table.
+
+### PUT /games/{id}: updating in the database
+
+`UpdateGameDto` gets the same change as `CreateGameDto`: the genre is sent as an id.
+
+```csharp
+public record UpdateGameDto(
+    [Required][StringLength(50)] string Name,
+    [Range(1, 50)] int GenreId,
+    [Range(1, 100)] decimal Price,
+    DateOnly ReleaseDate
+);
+```
+
+```csharp
+// PUT /games/1
+group.MapPut("/{id}", async (int id, UpdateGameDto updatedGame, GameStoreContext dbContext) =>
+{
+    var existingGame = await dbContext.Games.FindAsync(id);
+
+    if (existingGame is null)
+    {
+        return Results.NotFound();
+    }
+
+    existingGame.Name = updatedGame.Name;
+    existingGame.GenreId = updatedGame.GenreId;
+    existingGame.Price = updatedGame.Price;
+    existingGame.ReleaseDate = updatedGame.ReleaseDate;
+
+    await dbContext.SaveChangesAsync();
+
+    return Results.NoContent();
+});
+```
+
+- **`FindAsync(id)`** loads the game, or returns `null` → **`404 Not Found`**.
+- The loaded game is **tracked** by the DbContext. Setting its properties marks them as **modified** in the change tracker.
+- **`SaveChangesAsync()`** turns those changes into an **`UPDATE`** statement and runs it.
+
+```http
+PUT http://localhost:5269/games/2
+Content-Type: application/json
+
+{
+  "name": "Street Fighter II Turbo",
+  "genreId": 1,
+  "price": 29.99,
+  "releaseDate": "1992-07-15"
+}
+```
+
+The response is `204 No Content`, and `GET /games/2` returns the new name and price. (`games.http` now targets game **2** in the get-by-id and update requests.)
