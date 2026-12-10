@@ -15,6 +15,17 @@ Content-Type: application/json
 }
 
 ###
+POST http://localhost:5269/games
+Content-Type: application/json
+
+{
+  "name": "Street Fighter II",
+  "genreId": 1,
+  "price": 19.99,
+  "releaseDate": "1992-07-15"
+}
+
+###
 PUT http://localhost:5269/games/1
 Content-Type: application/json
 
