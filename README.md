@@ -1966,3 +1966,83 @@ Every endpoint now uses the database, so the `games` list at the top of `GamesEn
 | `POST /games` | `Add` + `SaveChangesAsync` |
 | `PUT /games/{id}` | `FindAsync`, set the properties, `SaveChangesAsync` |
 | `DELETE /games/{id}` | `Where` + `ExecuteDeleteAsync` |
+
+## The genres endpoint
+
+The frontend also needs the **list of genres**, so the user can pick one on the game creation screen. That's one more endpoint, using everything from the course.
+
+`Dtos/GenreDto.cs`:
+
+```csharp
+namespace GameStore.Api.Dtos;
+
+public record GenreDto(
+    int Id,
+    string Name
+);
+```
+
+`Endpoints/GenresEndpoints.cs`:
+
+```csharp
+using GameStore.Api.Data;
+using GameStore.Api.Dtos;
+using Microsoft.EntityFrameworkCore;
+
+namespace GameStore.Api.Endpoints;
+
+public static class GenresEndpoints
+{
+    public static void MapGenresEndpoints(this WebApplication app)
+    {
+        var group = app.MapGroup("/genres");
+
+        // GET /genres
+        group.MapGet("/", async (GameStoreContext dbContext)
+            => await dbContext.Genres
+                              .Select(genre => new GenreDto(genre.Id, genre.Name))
+                              .AsNoTracking()
+                              .ToListAsync());
+    }
+}
+```
+
+- A **static class** with an **extension method** on `WebApplication`, like `GamesEndpoints`.
+- A **route group** for `/genres`. It only has one endpoint, but following the same convention keeps both files consistent and makes it easy to add more.
+- The DbContext is **injected**, the handler is **`async`**, the genres are **projected** into DTOs, **not tracked**, and read with **`ToListAsync`**.
+
+In `Program.cs`, after the games endpoints:
+
+```csharp
+app.MapGamesEndpoints();
+app.MapGenresEndpoints();
+```
+
+The last request in `games.http`:
+
+```http
+GET http://localhost:5269/genres
+```
+
+```http
+HTTP/1.1 200 OK
+
+[
+  { "id": 1, "name": "Fighting" },
+  { "id": 2, "name": "RPG" },
+  { "id": 3, "name": "Platformer" },
+  { "id": 4, "name": "Racing" },
+  { "id": 5, "name": "Sports" }
+]
+```
+
+The backend API is complete:
+
+| Endpoint | Response |
+| --- | --- |
+| `GET /games` | `200 OK` + `GameSummaryDto[]` |
+| `GET /games/{id}` | `200 OK` + `GameDetailsDto`, or `404 Not Found` |
+| `POST /games` | `201 Created` + `GameDetailsDto` + `Location`, or `400 Bad Request` |
+| `PUT /games/{id}` | `204 No Content`, `404 Not Found` or `400 Bad Request` |
+| `DELETE /games/{id}` | `204 No Content` |
+| `GET /genres` | `200 OK` + `GenreDto[]` |
