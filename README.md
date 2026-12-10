@@ -1298,3 +1298,32 @@ app.Run();
 To check it: delete `GameStore.db` and run `dotnet run`. The database file is created again on startup. From now on, adding a migration is enough: it's applied the next time the app starts.
 
 This is handy for local development. In production, migrations are usually applied as a separate, controlled step of the deployment, not by every app instance on startup.
+
+### Less EF Core logging
+
+Every time migrations run, EF Core logs each SQL command it executes. It's useful to see what happens behind the scenes, but too noisy to read on every run.
+
+How much each part of .NET and ASP.NET Core logs is controlled by **log levels**, in `appsettings.json`. Each key under `LogLevel` is a **category** (usually a namespace), and the value is the **minimum level** logged for it:
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning",
+      "Microsoft.EntityFrameworkCore.Database.Command": "Warning"
+    }
+  },
+  "AllowedHosts": "*"
+}
+```
+
+- **`Default`**: the level for every category not listed, `Information`.
+- **`Microsoft.AspNetCore`**: ASP.NET Core's own libraries only log `Warning` and above.
+- **`Microsoft.EntityFrameworkCore.Database.Command`**: the category EF Core uses to log the SQL commands it runs. At **`Warning`**, only `Warning`, `Error` and `Critical` messages show up; the `Information` messages with each SQL command don't.
+
+The levels, from most to least detailed: `Trace`, `Debug`, `Information`, `Warning`, `Error`, `Critical` (and `None` to turn logging off).
+
+`appsettings.Development.json` also has a `Logging` section, which wins in Development for the keys it sets. It doesn't set this category, so the value from `appsettings.json` applies.
+
+Deleting `GameStore.db` and running the app again: the migration still runs and creates the database, but the SQL statements aren't in the console anymore. That's also why SQLite is handy for learning: to start over, delete one file.
