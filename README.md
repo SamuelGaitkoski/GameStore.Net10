@@ -1954,3 +1954,15 @@ To try it without losing a real game, create a **test game** with the `POST` req
 ```http
 DELETE http://localhost:5269/games/3
 ```
+
+### Removing the in-memory list
+
+Every endpoint now uses the database, so the `games` list at the top of `GamesEndpoints` isn't used anymore and is deleted. The class only has the `GetGameEndpointName` constant and the `MapGamesEndpoints` method. The games CRUD API is complete:
+
+| Endpoint | Database operation |
+| --- | --- |
+| `GET /games` | Query with `Select` + `AsNoTracking` + `ToListAsync` |
+| `GET /games/{id}` | `FindAsync` |
+| `POST /games` | `Add` + `SaveChangesAsync` |
+| `PUT /games/{id}` | `FindAsync`, set the properties, `SaveChangesAsync` |
+| `DELETE /games/{id}` | `Where` + `ExecuteDeleteAsync` |
